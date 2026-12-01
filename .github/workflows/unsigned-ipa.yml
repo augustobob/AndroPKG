@@ -32,7 +32,7 @@ jobs:
 
   build:
     needs: prebuilts
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
@@ -45,7 +45,7 @@ jobs:
         run: |
           brew install lld xcodegen ninja || true
           echo "JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}" >> $GITHUB_ENV
-          xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
+          ls -d /Applications/Xcode*; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
       - name: Android SDK
         run: |
           export JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}
@@ -61,13 +61,18 @@ jobs:
           echo "AAPT2=$SDK/build-tools/36.0.0/aapt2" >> $GITHUB_ENV
           echo "ANDROID_NDK=${ANDROID_NDK_LATEST_HOME:-$(ls -d $SDK/ndk/*/ | sort | tail -1)}" >> $GITHUB_ENV
       - id: aosp
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: third_party/aosp
           key: aosp-${{ hashFiles('scripts/fetch-aosp.sh', 'runtime/patches/**') }}
       - name: Fetch AOSP
         if: steps.aosp.outputs.cache-hit != 'true'
         run: sh scripts/fetch-aosp.sh
+      - if: steps.aosp.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: third_party/aosp
+          key: aosp-${{ hashFiles('scripts/fetch-aosp.sh', 'runtime/patches/**') }}
       - name: Runtime (macOS host, for preverify and icons)
         run: cmake -S runtime -B build/runtime-macos -G Ninja && ninja -C build/runtime-macos
       - name: Java parts and test APKs
