@@ -34,18 +34,19 @@ ensure_appicon() {
 build_app() { # <name> <display> <bundle id> <plist>
   ensure_appicon
   (cd host-app && xcodegen generate --quiet)
-  # Keep the Swift module / -Swift.h name stable: Launcher.mm imports
-  # AndroPkgRunner-Swift.h, which breaks if PRODUCT_NAME changes the module.
+  # Do not override PRODUCT_NAME / PRODUCT_MODULE_NAME on the xcodebuild
+  # command line: those flags apply to every target (including AndroPkgCore)
+  # and make two targets emit the same AndroPkgRunner.swiftmodule.
+  # Keep the default product (AndroPkgRunner) and rename the .app in the IPA.
   xcodebuild -project host-app/AndroPkgRunner.xcodeproj -scheme AndroPkgRunner -configuration Release \
     -destination generic/platform=iOS -derivedDataPath build/ci-dd \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
-    PRODUCT_NAME="$1" PRODUCT_MODULE_NAME=AndroPkgRunner \
-    SWIFT_OBJC_INTERFACE_HEADER_NAME=AndroPkgRunner-Swift.h \
     INFOPLIST_KEY_CFBundleDisplayName="$2" PRODUCT_BUNDLE_IDENTIFIER="$3" \
     INFOPLIST_FILE="$4" ${ICON_SETTINGS:-} build | tail -n 200
-  local app="build/ci-dd/Build/Products/Release-iphoneos/$1.app"
-  [ -d "$app" ]
-  rm -rf build/ci-pay && mkdir -p build/ci-pay/Payload out && cp -R "$app" build/ci-pay/Payload/
+  local built="build/ci-dd/Build/Products/Release-iphoneos/AndroPkgRunner.app"
+  [ -d "$built" ]
+  rm -rf build/ci-pay && mkdir -p build/ci-pay/Payload out
+  cp -R "$built" "build/ci-pay/Payload/$1.app"
   (cd build/ci-pay && zip -qry "$root/out/$1-unsigned.ipa" Payload)
   ls -la out
 }
