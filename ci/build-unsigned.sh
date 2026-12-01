@@ -31,6 +31,16 @@ build_app() { # <name> <display> <bundle id> <plist>
   ls -la out
 }
 
+# Plain test dex files (tests/<name>/*.java), as scripts/runner-ios.sh builds them; stage-android-root
+# copies build/tests/*/classes.dex and fails when there are none.
+for t in tests/*/; do
+  ls "$t"*.java >/dev/null 2>&1 || continue
+  n=$(basename "$t"); o="build/tests/$n"; mkdir -p "$o"
+  "$JAVA_HOME/bin/javac" --release 8 -nowarn -cp "$ANDROID_PLATFORM_JAR" -d "$o" "$t"*.java || continue
+  JAVA_HOME=$JAVA_HOME "$ANDROID_BUILD_TOOLS/d8" --min-api 34 --lib "$ANDROID_PLATFORM_JAR" --output "$o" $(find "$o" -name '*.class') || true
+done
+ls build/tests/*/classes.dex
+
 if [ "$mode" = launcher ]; then
   scripts/stage-android-root.sh build/ios-stage
   for a in build/ios-stage/android-root/test/*.apk; do
