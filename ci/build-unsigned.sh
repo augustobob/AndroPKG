@@ -39,7 +39,7 @@ for t in tests/*/; do
   "$JAVA_HOME/bin/javac" --release 8 -nowarn -cp "$ANDROID_PLATFORM_JAR" -d "$o" "$t"*.java || continue
   JAVA_HOME=$JAVA_HOME "$ANDROID_BUILD_TOOLS/d8" --min-api 34 --lib "$ANDROID_PLATFORM_JAR" --output "$o" $(find "$o" -name '*.class') || true
 done
-ls build/tests/*/classes.dex
+ls build/tests/*/classes.dex 2>/dev/null || echo "WARN: no test dex files (launcher will skip them)"
 
 if [ "$mode" = launcher ]; then
   scripts/stage-android-root.sh build/ios-stage

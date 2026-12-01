@@ -32,7 +32,9 @@ jobs:
 
   build:
     needs: prebuilts
-    runs-on: macos-26
+    # macos-15 has a larger pool than macos-26; pick Xcode 26+ below
+    # (the image still defaults to 16.4, which fails on minikin/locale.h).
+    runs-on: macos-15
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
@@ -43,6 +45,14 @@ jobs:
       - run: tar -C prebuilts -xf prebuilts-out.tar && rm prebuilts-out.tar && sh prebuilts/make-cacerts.sh
       - name: Tools
         run: |
+          # Prefer Xcode 26+ (macos-15 still defaults to 16.4).
+          XC=""
+          for c in /Applications/Xcode_27*.app /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.app /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app /Applications/Xcode_26.app; do
+            [ -d "$c" ] || continue
+            XC=$c
+            break
+          done
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
           brew install lld xcodegen ninja coreutils ccache || true
           mkdir -p $HOME/bin && ln -sf $(brew --prefix)/bin/gtimeout $HOME/bin/timeout && echo "$HOME/bin" >> $GITHUB_PATH
           echo "CCACHE_DIR=$HOME/.ccache" >> $GITHUB_ENV
@@ -51,7 +61,7 @@ jobs:
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> $GITHUB_ENV
           echo "CCACHE_MAXSIZE=8G" >> $GITHUB_ENV
           echo "JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}" >> $GITHUB_ENV
-          ls -d /Applications/Xcode*; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
+          ls -d /Applications/Xcode*; xcode-select -p; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
       - name: Android SDK
         run: |
           export JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}
@@ -102,8 +112,16 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 -DCMAKE_OSX_SYSROOT=iphoneos
           ninja -C build/runtime-ios
       - name: Launcher IPA
+        id: launcher
         continue-on-error: true
         run: ci/build-unsigned.sh launcher
+      - name: Hello test APK IPA
+        # Always produce at least one IPA when no user APK was given.
+        if: ${{ inputs.apk_url == '' }}
+        continue-on-error: true
+        run: |
+          [ -f build/apps/hello.apk ] || { echo "no build/apps/hello.apk"; exit 1; }
+          ci/build-unsigned.sh apk build/apps/hello.apk "${BID_PREFIX}.hello"
       - name: Converted APK IPA
         if: ${{ inputs.apk_url != '' }}
         run: |

@@ -51,6 +51,7 @@ for d in "$root"/build/apps-ext/*/; do
   if [ -z "${ANDROPKG_NO_PREVERIFY:-}" ] && [ -d "$d/oat" ]; then cp -R "$d/oat" "$out/test/$n/"; fi
 done
 for t in "$root"/build/tests/*/classes.dex; do
+  [ -f "$t" ] || continue
   [ -z "$only" ] || break
   cp "$t" "$out/test/$(basename "$(dirname "$t")").dex"
 done

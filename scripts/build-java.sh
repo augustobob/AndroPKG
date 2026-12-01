@@ -17,8 +17,9 @@ mv "$out/classes.dex" "$out/services.dex"
 
 NDK=${ANDROID_NDK:-$(ls -d "$HOME"/Library/Android/sdk/ndk/*/ 2>/dev/null | sort | tail -1)}
 NDK=${NDK%/}
-NDK_BIN="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
-NDK_SYSROOT="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot"
+PREBUILT=$(ls -d "$NDK/toolchains/llvm/prebuilt/darwin-arm64" "$NDK/toolchains/llvm/prebuilt/darwin-x86_64" 2>/dev/null | head -1)
+NDK_BIN="$PREBUILT/bin"
+NDK_SYSROOT="$PREBUILT/sysroot"
 for app in "$root"/tests/apps/*/; do
   name=$(basename "$app"); w="$root/build/apps/$name"; rm -rf "$w"; mkdir -p "$w/classes" "$w/res"
   "$BT/aapt2" compile --dir "$app/res" -o "$w/res.zip"
