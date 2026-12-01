@@ -32,11 +32,13 @@ jobs:
 
   build:
     needs: prebuilts
-    # arm64 macos-15/26 have not been acquired for hours on this account.
-    # macos-15-intel is a free standard runner on public repos. Host ART/nterp
-    # is arm64-only, so preverify/icons are skipped on Intel; iOS is cross-compiled.
-    # macos-15-intel still defaults to Xcode 16.4: pick 26+ below.
-    runs-on: macos-15-intel
+    # arm64 macos-15/26 are not acquired on this account; Intel labels are.
+    # macos-26-intel is free on public repos and defaults to Xcode 26.6, which
+    # already compiled this runtime on arm64 today. macos-15-intel (Xcode 26.3)
+    # failed in libinput: TVecHelpers hash<VECTOR<T>> is ambiguous with
+    # libc++ hash<string>. Host ART/nterp is arm64-only, so preverify/icons
+    # are skipped on Intel; the iOS runtime is still cross-compiled.
+    runs-on: macos-26-intel
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
