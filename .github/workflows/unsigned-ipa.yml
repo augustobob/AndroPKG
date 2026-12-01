@@ -43,7 +43,13 @@ jobs:
       - run: tar -C prebuilts -xf prebuilts-out.tar && rm prebuilts-out.tar && sh prebuilts/make-cacerts.sh
       - name: Tools
         run: |
-          brew install lld xcodegen ninja || true
+          brew install lld xcodegen ninja coreutils ccache || true
+          mkdir -p $HOME/bin && ln -sf $(brew --prefix)/bin/gtimeout $HOME/bin/timeout && echo "$HOME/bin" >> $GITHUB_PATH
+          echo "CCACHE_DIR=$HOME/.ccache" >> $GITHUB_ENV
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> $GITHUB_ENV
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> $GITHUB_ENV
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> $GITHUB_ENV
+          echo "CCACHE_MAXSIZE=8G" >> $GITHUB_ENV
           echo "JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}" >> $GITHUB_ENV
           ls -d /Applications/Xcode*; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
       - name: Android SDK
@@ -73,6 +79,12 @@ jobs:
         with:
           path: third_party/aosp
           key: aosp-${{ hashFiles('scripts/fetch-aosp.sh', 'runtime/patches/**') }}
+      - id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: ccache-
       - name: Runtime (macOS host, for preverify and icons)
         run: cmake -S runtime -B build/runtime-macos -G Ninja && ninja -C build/runtime-macos
       - name: Java parts and test APKs
@@ -91,6 +103,11 @@ jobs:
         run: |
           curl -fL -o "build/input.apk" "${{ inputs.apk_url }}"
           ci/build-unsigned.sh apk build/input.apk "${{ inputs.bundle_id }}"
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ipa, path: out/*.ipa, if-no-files-found: warn }
