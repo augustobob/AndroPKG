@@ -1,0 +1,68 @@
+#!/bin/bash
+# CI build of an unsigned AndroPkg IPA (re-sign it with Feather / any signer).
+#   ci/build-unsigned.sh launcher            -> out/AndroPkg-unsigned.ipa (launcher + test apps)
+#   ci/build-unsigned.sh apk <file.apk> <id> -> out/<name>-unsigned.ipa (one app, convert-ipa style)
+set -euxo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd); cd "$root"
+mode=${1:-launcher}
+BID_PREFIX=${BID_PREFIX:-dev.andropkg.augusto}
+[ -f Config/Local.xcconfig ] || printf 'DEVELOPMENT_TEAM =\nANDROPKG_BUNDLE_PREFIX = %s\n' "$BID_PREFIX" > Config/Local.xcconfig
+
+conv="$root/converter/.build/release/andropkg"
+[ -x "$conv" ] || (cd converter && swift build -c release)
+
+native() { # <apk|dir> <out>
+  local apks; if [ -d "$1" ]; then apks=$(ls "$1"/*.apk); else apks=$1; fi
+  # shellcheck disable=SC2086
+  "$conv" prepare-native $apks -o "$2" --platform ios --adhoc || echo "WARN: prepare-native failed for $1"
+}
+
+build_app() { # <name> <display> <bundle id> <plist>
+  (cd host-app && xcodegen generate --quiet)
+  xcodebuild -project host-app/AndroPkgRunner.xcodeproj -scheme AndroPkgRunner -configuration Release \
+    -destination generic/platform=iOS -derivedDataPath build/ci-dd \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
+    PRODUCT_NAME="$1" INFOPLIST_KEY_CFBundleDisplayName="$2" PRODUCT_BUNDLE_IDENTIFIER="$3" \
+    INFOPLIST_FILE="$4" ${ICON_SETTINGS:-} build | tail -n 200
+  local app="build/ci-dd/Build/Products/Release-iphoneos/$1.app"
+  [ -d "$app" ]
+  rm -rf build/ci-pay && mkdir -p build/ci-pay/Payload out && cp -R "$app" build/ci-pay/Payload/
+  (cd build/ci-pay && zip -qry "$root/out/$1-unsigned.ipa" Payload)
+  ls -la out
+}
+
+if [ "$mode" = launcher ]; then
+  scripts/stage-android-root.sh build/ios-stage
+  for a in build/ios-stage/android-root/test/*.apk; do
+    [ -e "$a" ] || continue; n=$(basename "$a" .apk)
+    native "$a" "build/ios-stage/android-root/native/$n"
+  done
+  plist="$root/build/ci-Info.plist"; cp host-app/Info-extra.plist "$plist"
+  build_app AndroPkg AndroPkg "$BID_PREFIX.launcher" "$plist"
+else
+  input=$2; bid=${3:-}
+  name=$(basename "$input" .apk | tr -c 'A-Za-z0-9_.\n-' '_')
+  mkdir -p build/apps-ext; cp "$input" "build/apps-ext/$name.apk"
+  dst="build/apps-ext/$name.apk"
+  badging=$("$AAPT2" dump badging "$dst" 2>/dev/null || true)
+  pkg=$(printf '%s\n' "$badging" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
+  label=$(printf '%s\n' "$badging" | sed -n "s/^application-label:'\(.*\)'$/\1/p" | head -1)
+  [ -n "$label" ] || label=$name
+  [ -n "$bid" ] || bid="$BID_PREFIX.${pkg:-$name}"
+  scripts/preverify.sh "$dst" || echo "WARN: preverify failed"
+  icon_set="$root/build/ios-stage/Assets.xcassets/AppIcon.appiconset"
+  rm -rf "$root/build/ios-stage/Assets.xcassets"; mkdir -p "$icon_set" "build/android-root/data/app/$name"
+  ANDROPKG_RENDER_ICON="$icon_set/icon.png" ANDROPKG_BCP=full timeout -k 5 120 scripts/run-dalvikvm-mac.sh \
+    -Xhidden-api-policy:disabled -cp build/services/services.dex dev.andropkg.system.AndroPkgSystem \
+    "$root/$dst" "$root/build/android-root/data/app/$name" > build/icon.log 2>&1 || true
+  if [ -s "$icon_set/icon.png" ]; then
+    printf '{ "images": [ { "idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon.png" } ], "info": { "author": "andropkg", "version": 1 } }\n' > "$icon_set/Contents.json"
+    printf '{ "info": { "author": "andropkg", "version": 1 } }\n' > "$root/build/ios-stage/Assets.xcassets/Contents.json"
+    export ICON_SETTINGS="ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon"
+  else rm -rf "$root/build/ios-stage/Assets.xcassets"; fi
+  ANDROPKG_STAGE_ONLY=$name scripts/stage-android-root.sh build/ios-stage
+  native "$dst" "build/ios-stage/android-root/native/$name"
+  plist="$root/build/ci-Info-$name.plist"; cp host-app/Info-extra.plist "$plist"
+  /usr/libexec/PlistBuddy -c "Add :AndroPkgAPK string test/$name.apk" "$plist"
+  build_app "$name" "$label" "$bid" "$plist"
+fi
