@@ -1,0 +1,94 @@
+name: unsigned-ipa
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Optional: direct URL of an arm64/Java APK to convert into its own IPA"
+        required: false
+        default: ""
+      bundle_id:
+        description: "Optional bundle id for the converted APK's IPA"
+        required: false
+        default: ""
+  push:
+    branches: [augusto/main]
+    paths: ['ci/**', '.github/workflows/**']
+
+jobs:
+  prebuilts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: prebuilts/out
+          key: android14-prebuilts-${{ hashFiles('prebuilts/*.sh', 'prebuilts/*.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sh prebuilts/extract-android14.sh
+      - run: tar -C prebuilts -cf prebuilts-out.tar out && ls -la prebuilts-out.tar
+      - uses: actions/upload-artifact@v4
+        with: { name: prebuilts-out, path: prebuilts-out.tar, retention-days: 3 }
+
+  build:
+    needs: prebuilts
+    runs-on: macos-15
+    timeout-minutes: 350
+    env:
+      BID_PREFIX: dev.andropkg.augusto
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: prebuilts-out }
+      - run: tar -C prebuilts -xf prebuilts-out.tar && rm prebuilts-out.tar && sh prebuilts/make-cacerts.sh
+      - name: Tools
+        run: |
+          brew install lld xcodegen ninja || true
+          echo "JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}" >> $GITHUB_ENV
+          xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
+      - name: Android SDK
+        run: |
+          export JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}
+          SDK=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+          SM=$(ls $SDK/cmdline-tools/*/bin/sdkmanager | head -1)
+          yes | "$SM" --licenses >/dev/null || true
+          "$SM" "build-tools;36.0.0" >/dev/null
+          "$SM" "platforms;android-37.0" >/dev/null 2>&1 || "$SM" "platforms;android-36" >/dev/null
+          ls $SDK/platforms $SDK/ndk || true
+          JAR=$(ls -d $SDK/platforms/android-37.0 $SDK/platforms/android-36* 2>/dev/null | head -1)/android.jar
+          echo "ANDROID_PLATFORM_JAR=$JAR" >> $GITHUB_ENV
+          echo "ANDROID_BUILD_TOOLS=$SDK/build-tools/36.0.0" >> $GITHUB_ENV
+          echo "AAPT2=$SDK/build-tools/36.0.0/aapt2" >> $GITHUB_ENV
+          echo "ANDROID_NDK=${ANDROID_NDK_LATEST_HOME:-$(ls -d $SDK/ndk/*/ | sort | tail -1)}" >> $GITHUB_ENV
+      - id: aosp
+        uses: actions/cache@v4
+        with:
+          path: third_party/aosp
+          key: aosp-${{ hashFiles('scripts/fetch-aosp.sh', 'runtime/patches/**') }}
+      - name: Fetch AOSP
+        if: steps.aosp.outputs.cache-hit != 'true'
+        run: sh scripts/fetch-aosp.sh
+      - name: Runtime (macOS host, for preverify and icons)
+        run: cmake -S runtime -B build/runtime-macos -G Ninja && ninja -C build/runtime-macos
+      - name: Java parts and test APKs
+        run: scripts/build-java.sh
+      - name: Preverify boot classpath
+        run: scripts/preverify.sh boot || (tail -100 build/preverify-boot.log; exit 1)
+      - name: Runtime (iOS)
+        run: |
+          cmake -S runtime -B build/runtime-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 -DCMAKE_OSX_SYSROOT=iphoneos
+          ninja -C build/runtime-ios
+      - name: Launcher IPA
+        run: ci/build-unsigned.sh launcher
+      - name: Converted APK IPA
+        if: ${{ inputs.apk_url != '' }}
+        run: |
+          curl -fL -o "build/input.apk" "${{ inputs.apk_url }}"
+          ci/build-unsigned.sh apk build/input.apk "${{ inputs.bundle_id }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ipa, path: out/*.ipa, if-no-files-found: warn }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: logs, path: "build/*.log", if-no-files-found: ignore }
