@@ -34,10 +34,14 @@ ensure_appicon() {
 build_app() { # <name> <display> <bundle id> <plist>
   ensure_appicon
   (cd host-app && xcodegen generate --quiet)
+  # Keep the Swift module / -Swift.h name stable: Launcher.mm imports
+  # AndroPkgRunner-Swift.h, which breaks if PRODUCT_NAME changes the module.
   xcodebuild -project host-app/AndroPkgRunner.xcodeproj -scheme AndroPkgRunner -configuration Release \
     -destination generic/platform=iOS -derivedDataPath build/ci-dd \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
-    PRODUCT_NAME="$1" INFOPLIST_KEY_CFBundleDisplayName="$2" PRODUCT_BUNDLE_IDENTIFIER="$3" \
+    PRODUCT_NAME="$1" PRODUCT_MODULE_NAME=AndroPkgRunner \
+    SWIFT_OBJC_INTERFACE_HEADER_NAME=AndroPkgRunner-Swift.h \
+    INFOPLIST_KEY_CFBundleDisplayName="$2" PRODUCT_BUNDLE_IDENTIFIER="$3" \
     INFOPLIST_FILE="$4" ${ICON_SETTINGS:-} build | tail -n 200
   local app="build/ci-dd/Build/Products/Release-iphoneos/$1.app"
   [ -d "$app" ]
