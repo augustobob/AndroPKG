@@ -1,0 +1,35 @@
+name: runner-probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [augusto/main]
+    paths: ['.github/workflows/runner-probe.yml']
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-15
+          - macos-14
+          - macos-13
+          - macos-15-intel
+          - macos-26-intel
+          - macos-26
+          - ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: identity
+        run: |
+          set -x
+          echo "label=${{ matrix.os }}"
+          uname -a || true
+          uname -m || true
+          sw_vers || true
+          sysctl -n machdep.cpu.brand_string 2>/dev/null || true
+          echo "runner_arch=${{ runner.arch }} runner_os=${{ runner.os }}"
+          ls -d /Applications/Xcode* 2>/dev/null || true
+          xcodebuild -version 2>/dev/null || true
+          date

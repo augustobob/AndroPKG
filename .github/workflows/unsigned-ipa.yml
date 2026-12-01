@@ -12,7 +12,7 @@ on:
         default: ""
   push:
     branches: [augusto/main]
-    paths: ['ci/**', '.github/workflows/**']
+    paths: ['ci/**', '.github/workflows/unsigned-ipa.yml']
 
 jobs:
   prebuilts:
@@ -32,9 +32,11 @@ jobs:
 
   build:
     needs: prebuilts
-    # macos-15 has a larger pool than macos-26; pick Xcode 26+ below
-    # (the image still defaults to 16.4, which fails on minikin/locale.h).
-    runs-on: macos-15
+    # arm64 macos-15/26 have not been acquired for hours on this account.
+    # macos-15-intel is a free standard runner on public repos. Host ART/nterp
+    # is arm64-only, so preverify/icons are skipped on Intel; iOS is cross-compiled.
+    # macos-15-intel still defaults to Xcode 16.4: pick 26+ below.
+    runs-on: macos-15-intel
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
@@ -61,7 +63,7 @@ jobs:
           echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> $GITHUB_ENV
           echo "CCACHE_MAXSIZE=8G" >> $GITHUB_ENV
           echo "JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}" >> $GITHUB_ENV
-          ls -d /Applications/Xcode*; xcode-select -p; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
+          uname -m; ls -d /Applications/Xcode*; xcode-select -p; xcodebuild -version; cmake --version; df -h .; sysctl -n hw.ncpu
       - name: Android SDK
         run: |
           export JAVA_HOME=${JAVA_HOME_17_arm64:-$JAVA_HOME_17_X64}
@@ -93,19 +95,25 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ github.run_id }}
-          restore-keys: ccache-
+          key: ccache-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ runner.arch }}-
       - name: Runtime (macOS host, for preverify and icons)
+        if: runner.arch == 'ARM64'
         run: cmake -S runtime -B build/runtime-macos -G Ninja && ninja -C build/runtime-macos
       - name: Java parts and test APKs
         run: scripts/build-java.sh
       - name: Preverify boot classpath
+        if: runner.arch == 'ARM64'
         run: |
           # lay out build/android-root (run-dalvikvm-mac.sh only does it when the dir is missing)
           rm -rf build/android-root
           scripts/run-dalvikvm-mac.sh -showversion -version >/dev/null 2>&1 || true
           ls -la build/android-root/system/framework | head
           scripts/preverify.sh boot || (tail -60 build/preverify-boot.log; exit 1)
+      - name: Skip host preverify on Intel
+        if: runner.arch != 'ARM64'
+        run: echo "Skipping host ART/preverify on ${{ runner.arch }} (nterp is arm64-only); iOS runtime is still cross-compiled."
       - name: Runtime (iOS)
         run: |
           cmake -S runtime -B build/runtime-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS \
@@ -131,7 +139,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ github.run_id }}
+          key: ccache-${{ runner.arch }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: ipa, path: out/*.ipa, if-no-files-found: warn }
