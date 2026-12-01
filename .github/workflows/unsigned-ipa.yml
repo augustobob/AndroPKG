@@ -124,19 +124,21 @@ jobs:
       - name: Launcher IPA
         id: launcher
         continue-on-error: true
-        run: ci/build-unsigned.sh launcher
+        run: bash ci/build-unsigned.sh launcher
       - name: Hello test APK IPA
         # Always produce at least one IPA when no user APK was given.
         if: ${{ inputs.apk_url == '' }}
         continue-on-error: true
         run: |
           [ -f build/apps/hello.apk ] || { echo "no build/apps/hello.apk"; exit 1; }
-          ci/build-unsigned.sh apk build/apps/hello.apk "${BID_PREFIX}.hello"
+          bash ci/build-unsigned.sh apk build/apps/hello.apk "${BID_PREFIX}.hello"
       - name: Converted APK IPA
         if: ${{ inputs.apk_url != '' }}
         run: |
           curl -fL -o "build/input.apk" "${{ inputs.apk_url }}"
-          ci/build-unsigned.sh apk build/input.apk "${{ inputs.bundle_id }}"
+          bash ci/build-unsigned.sh apk build/input.apk "${{ inputs.bundle_id }}"
+      - name: Require IPA
+        run: ls -la out/*.ipa
       - if: always()
         uses: actions/cache/save@v4
         with:
@@ -144,7 +146,7 @@ jobs:
           key: ccache-${{ runner.arch }}-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: ipa, path: out/*.ipa, if-no-files-found: warn }
+        with: { name: ipa, path: out/*.ipa, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: logs, path: "build/*.log", if-no-files-found: ignore }

@@ -17,7 +17,22 @@ native() { # <apk|dir> <out>
   "$conv" prepare-native $apks -o "$2" --platform ios --adhoc || echo "WARN: prepare-native failed for $1"
 }
 
+# Xcode 26 always passes --app-icon AppIcon and fails if the catalog is missing
+# or empty. The host ART icon renderer is arm64-only, so on Intel (and whenever
+# rendering did not produce icon.png) we drop in a solid-color 1024x1024 PNG.
+ensure_appicon() {
+  local set="$root/build/ios-stage/Assets.xcassets/AppIcon.appiconset"
+  if [ ! -s "$set/icon.png" ]; then
+    mkdir -p "$set"
+    python3 "$root/ci/make-appicon.py" "$set/icon.png"
+    printf '%s\n' '{ "images": [ { "idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon.png" } ], "info": { "author": "andropkg", "version": 1 } }' > "$set/Contents.json"
+    printf '%s\n' '{ "info": { "author": "andropkg", "version": 1 } }' > "$root/build/ios-stage/Assets.xcassets/Contents.json"
+  fi
+  export ICON_SETTINGS="ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon"
+}
+
 build_app() { # <name> <display> <bundle id> <plist>
+  ensure_appicon
   (cd host-app && xcodegen generate --quiet)
   xcodebuild -project host-app/AndroPkgRunner.xcodeproj -scheme AndroPkgRunner -configuration Release \
     -destination generic/platform=iOS -derivedDataPath build/ci-dd \
