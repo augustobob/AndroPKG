@@ -10,6 +10,12 @@ on:
         description: "Optional bundle id for the converted APK's IPA"
         required: false
         default: ""
+      runner:
+        description: "macOS runner label (arm64 labels also preverify and render icons)"
+        required: false
+        default: macos-26-intel
+        type: choice
+        options: [macos-26-intel, macos-26, macos-15, macos-latest]
   push:
     branches: [augusto/main]
     paths: ['ci/**', '.github/workflows/unsigned-ipa.yml']
@@ -38,7 +44,7 @@ jobs:
     # failed in libinput: TVecHelpers hash<VECTOR<T>> is ambiguous with
     # libc++ hash<string>. Host ART/nterp is arm64-only, so preverify/icons
     # are skipped on Intel; the iOS runtime is still cross-compiled.
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
@@ -134,9 +140,12 @@ jobs:
           bash ci/build-unsigned.sh apk build/apps/hello.apk "${BID_PREFIX}.hello"
       - name: Converted APK IPA
         if: ${{ inputs.apk_url != '' }}
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+          APK_BUNDLE_ID: ${{ inputs.bundle_id }}
         run: |
-          curl -fL -o "build/input.apk" "${{ inputs.apk_url }}"
-          bash ci/build-unsigned.sh apk build/input.apk "${{ inputs.bundle_id }}"
+          curl -fL -o "build/input.apk" "$APK_URL"
+          bash ci/build-unsigned.sh apk build/input.apk "$APK_BUNDLE_ID"
       - name: Require IPA
         run: ls -la out/*.ipa
       - if: always()
