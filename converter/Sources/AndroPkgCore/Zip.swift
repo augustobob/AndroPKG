@@ -71,9 +71,8 @@ public struct ZipArchive {
 
 /// An APK's arm64 native libraries, converted for andropkg (scripts/prepare-native-libs.sh does
 /// the same on the Mac): lib/arm64-v8a/libfoo.so -> <out>/libfoo.so (the ELF, for the loader)
-/// + <out>/libfoo.so.dylib (its signed Mach-O wrapper) + <out>/libfoo.dylib -> libfoo.so.dylib
-/// (the name System.mapLibraryName gives on this runtime; a link to the Mach-O, as IPA signers
-/// sign every *.dylib of the bundle).
+/// + <out>/libfoo.dylib (its signed Mach-O wrapper, under the name System.mapLibraryName gives on
+/// this runtime; no symlinks, which IPA signers reject).
 public enum NativeLibraries {
     public struct Report {
         public var converted: [String] = []
@@ -104,11 +103,10 @@ public enum NativeLibraries {
         for (n, (zip, e)) in libs.enumerated() {
             let name = String(e.name.dropFirst(14))
             progress?(name, n, libs.count)
-            let elfPath = out + "/" + name, dylibPath = elfPath + ".dylib"
-            let link = out + "/" + String(name.dropLast(3)) + ".dylib"
+            let stem = String(name.dropLast(3)), elfPath = out + "/" + name, dylibPath = out + "/" + stem + ".dylib"
             let bytes = try zip.read(e)
-            try? fm.removeItem(atPath: link)
-            try fm.createSymbolicLink(atPath: link, withDestinationPath: name + ".dylib")
+            try? fm.removeItem(atPath: elfPath + ".dylib")  // the previous layout's wrapper and link
+            if (try? fm.destinationOfSymbolicLink(atPath: dylibPath)) != nil { try fm.removeItem(atPath: dylibPath) }
             if fm.fileExists(atPath: dylibPath), let old = fm.contents(atPath: elfPath), old == Data(bytes) {
                 report.unchanged.append(name)
                 continue
@@ -117,14 +115,14 @@ public enum NativeLibraries {
             try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: elfPath)
             do {
                 let elf = try ElfFile(bytes: bytes)
-                let wrapped = try ElfWrapper.wrap(elf, options: .init(platform: platform, installName: "@rpath/\(name).dylib",
+                let wrapped = try ElfWrapper.wrap(elf, options: .init(platform: platform, installName: "@rpath/\(stem).dylib",
                                                                      patchSyscalls: true))
                 let signed = try MachOSigner.sign(wrapped.machO, identifier: identifier ?? name, identity: identity)
                 try Data(signed).write(to: URL(fileURLWithPath: dylibPath))
                 report.converted.append(name)
             } catch {
                 // Loading it then fails like a missing library, which apps often handle.
-                try? fm.removeItem(atPath: elfPath); try? fm.removeItem(atPath: dylibPath); try? fm.removeItem(atPath: link)
+                try? fm.removeItem(atPath: elfPath); try? fm.removeItem(atPath: dylibPath)
                 report.failed.append((name, "\(error)"))
             }
         }

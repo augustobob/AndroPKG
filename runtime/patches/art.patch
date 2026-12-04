@@ -1684,7 +1684,7 @@ index 32ed430..7e3621e 100644
      AbortTransactionOrFail(self, "Unsafe.getArrayIndexScaleForComponentType with null component.");
      return;
 diff --git a/runtime/jni/java_vm_ext.cc b/runtime/jni/java_vm_ext.cc
-index 7ae6c99..a02fc13 100644
+index 7ae6c99..65ab937 100644
 --- a/runtime/jni/java_vm_ext.cc
 +++ b/runtime/jni/java_vm_ext.cc
 @@ -17,6 +17,8 @@
@@ -1696,7 +1696,7 @@ index 7ae6c99..a02fc13 100644
  #include <string_view>
  
  #include "android-base/stringprintf.h"
-@@ -70,6 +72,51 @@ bool JavaVMExt::IsBadJniVersion(int version) {
+@@ -70,6 +72,49 @@ bool JavaVMExt::IsBadJniVersion(int version) {
    return version != JNI_VERSION_1_2 && version != JNI_VERSION_1_4 && version != JNI_VERSION_1_6;
  }
  
@@ -1727,15 +1727,13 @@ index 7ae6c99..a02fc13 100644
 +}
 +bool IsAndroidElf(const char* path) {
 +  if (path == nullptr) return false;
-+  // lib<x>.dylib (System.mapLibraryName) links to the converter's lib<x>.so.dylib, next to the ELF.
-+  char resolved[PATH_MAX];
-+  size_t n = 0;
-+  if (realpath(path, resolved) != nullptr && (n = strlen(resolved)) > 9 &&
-+      strcmp(resolved + n - 9, ".so.dylib") == 0) {
-+    resolved[n - 6] = 0;
-+    path = resolved;
++  // lib<x>.dylib (System.mapLibraryName) is the converter's Mach-O wrapper of the lib<x>.so beside it.
++  std::string file(path);
++  if (file.size() > 6 && file.compare(file.size() - 6, 6, ".dylib") == 0) {
++    file.replace(file.size() - 6, 6, ".so");
++    if (access(file.c_str(), F_OK) != 0) file = path;
 +  }
-+  int fd = open(path, O_RDONLY | O_CLOEXEC);
++  int fd = open(file.c_str(), O_RDONLY | O_CLOEXEC);
 +  if (fd < 0) return false;
 +  unsigned char magic[4] = {};
 +  bool elf = pread(fd, magic, 4, 0) == 4 && magic[0] == 0x7f && magic[1] == 'E' && magic[2] == 'L' && magic[3] == 'F';
@@ -1748,7 +1746,7 @@ index 7ae6c99..a02fc13 100644
  class SharedLibrary {
   public:
    SharedLibrary(JNIEnv* env, Thread* self, const std::string& path, void* handle,
-@@ -92,6 +139,12 @@ class SharedLibrary {
+@@ -92,6 +137,12 @@ class SharedLibrary {
        self->GetJniEnv()->DeleteWeakGlobalRef(class_loader_);
      }
  
@@ -1761,7 +1759,7 @@ index 7ae6c99..a02fc13 100644
      char* error_msg = nullptr;
      if (!android::CloseNativeLibrary(handle_, needs_native_bridge_, &error_msg)) {
        LOG(WARNING) << "Error while unloading native library \"" << path_ << "\": " << error_msg;
-@@ -180,8 +233,13 @@ class SharedLibrary {
+@@ -180,8 +231,13 @@ class SharedLibrary {
        REQUIRES(!Locks::mutator_lock_) {
      CHECK(NeedsNativeBridge());
  
@@ -1775,7 +1773,7 @@ index 7ae6c99..a02fc13 100644
    }
  
   private:
-@@ -1039,7 +1097,25 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
+@@ -1039,7 +1095,25 @@ bool JavaVMExt::LoadNativeLibrary(JNIEnv* env,
    const char* path_str = path.empty() ? nullptr : path.c_str();
    bool needs_native_bridge = false;
    char* nativeloader_error_msg = nullptr;

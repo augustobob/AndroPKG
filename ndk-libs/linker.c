@@ -2,7 +2,7 @@
 // resolution, and the libdl API the libraries themselves use (dlopen, dlsym, dladdr,
 // dl_iterate_phdr — which C++ exception unwinding relies on).
 //
-// Each ELF image was wrapped by the converter into a signed Mach-O (lib.so -> lib.so.dylib,
+// Each ELF image was wrapped by the converter into a signed Mach-O (lib.so -> lib.dylib,
 // next to it or in $ANDROPKG_NDK_WRAPPED_DIR); dyld maps it, loader/ links it.
 //
 // Undefined symbols resolve like the bionic linker for an app library: the system (global)
@@ -90,14 +90,17 @@ static ndk_lib *find_loaded(const char *path_or_name) {
     return NULL;
 }
 
-/// The wrapped Mach-O for an ELF path, or NULL.
+/// The wrapped Mach-O for an ELF path (lib<x>.so -> lib<x>.dylib), or NULL.
 static bool wrapped_path(const char *elf, char *out, size_t cap) {
     struct stat st;
-    snprintf(out, cap, "%s.dylib", elf);
+    size_t n = strlen(elf);
+    int stem = n > 3 && strcmp(elf + n - 3, ".so") == 0 ? (int)n - 3 : (int)n;
+    snprintf(out, cap, "%.*s.dylib", stem, elf);
     if (stat(out, &st) == 0) return true;
     const char *dir = getenv("ANDROPKG_NDK_WRAPPED_DIR");
     if (dir) {
-        snprintf(out, cap, "%s/%s.dylib", dir, base_name(elf));
+        const char *base = base_name(elf);
+        snprintf(out, cap, "%s/%.*s.dylib", dir, stem - (int)(base - elf), base);
         if (stat(out, &st) == 0) return true;
     }
     return false;
@@ -163,22 +166,21 @@ static ndk_lib *load_locked2(const char *elf_path, char *err, size_t errlen, boo
 static ndk_lib *load_locked(const char *elf_path, char *err, size_t errlen) { return load_locked2(elf_path, err, errlen, true); }
 
 static ndk_lib *load_locked2(const char *elf_path_in, char *err, size_t errlen, bool run_init) {
-    // lib<x>.dylib (the name System.mapLibraryName gives, which JNA and others dlopen
-    // directly) links to lib<x>.so.dylib, the wrapper (which the Java side may canonicalize it
-    // to): load the ELF next to the wrapper, once, whichever name is used.
-    char resolved[PATH_MAX];
+    // lib<x>.dylib (the wrapper, under the name System.mapLibraryName gives, which JNA and
+    // others dlopen directly): load the ELF next to it, once, whichever name is used.
+    char elf_beside[PATH_MAX];
     const char *elf_path = elf_path_in;
     size_t path_len = strlen(elf_path_in);
-    if (path_len > 6 && strcmp(elf_path_in + path_len - 6, ".dylib") == 0 && realpath(elf_path_in, resolved)) {
-        size_t n = strlen(resolved);
-        if (n > 9 && strcmp(resolved + n - 9, ".so.dylib") == 0) resolved[n - 6] = 0;  // the wrapper: its ELF
-        if (strcmp(resolved, elf_path_in) != 0) elf_path = resolved;
-    }
+    struct stat st;
+    if (path_len > 6 && strcmp(elf_path_in + path_len - 6, ".dylib") == 0 &&
+        snprintf(elf_beside, sizeof elf_beside, "%.*s.so", (int)path_len - 6, elf_path_in) < (int)sizeof elf_beside &&
+        stat(elf_beside, &st) == 0)
+        elf_path = elf_beside;
     ndk_lib *l = find_loaded(elf_path);
     if (l) return l;
     char wrapped[PATH_MAX];
     if (!wrapped_path(elf_path, wrapped, sizeof wrapped)) {
-        snprintf(err, errlen, "%s: no converted image (%s.dylib); run the APK through the andropkg converter",
+        snprintf(err, errlen, "%s: no converted image (Mach-O wrapper); run the APK through the andropkg converter",
                  elf_path, base_name(elf_path));
         return NULL;
     }
