@@ -164,13 +164,15 @@ static ndk_lib *load_locked(const char *elf_path, char *err, size_t errlen) { re
 
 static ndk_lib *load_locked2(const char *elf_path_in, char *err, size_t errlen, bool run_init) {
     // lib<x>.dylib (the name System.mapLibraryName gives, which JNA and others dlopen
-    // directly) is a link to lib<x>.so: load the ELF it names, once, whichever name is used.
+    // directly) links to lib<x>.so.dylib, the wrapper (which the Java side may canonicalize it
+    // to): load the ELF next to the wrapper, once, whichever name is used.
     char resolved[PATH_MAX];
     const char *elf_path = elf_path_in;
     size_t path_len = strlen(elf_path_in);
-    if (path_len > 6 && strcmp(elf_path_in + path_len - 6, ".dylib") == 0 && realpath(elf_path_in, resolved) &&
-        strcmp(resolved, elf_path_in) != 0) {
-        elf_path = resolved;
+    if (path_len > 6 && strcmp(elf_path_in + path_len - 6, ".dylib") == 0 && realpath(elf_path_in, resolved)) {
+        size_t n = strlen(resolved);
+        if (n > 9 && strcmp(resolved + n - 9, ".so.dylib") == 0) resolved[n - 6] = 0;  // the wrapper: its ELF
+        if (strcmp(resolved, elf_path_in) != 0) elf_path = resolved;
     }
     ndk_lib *l = find_loaded(elf_path);
     if (l) return l;

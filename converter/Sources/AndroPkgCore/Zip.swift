@@ -71,8 +71,9 @@ public struct ZipArchive {
 
 /// An APK's arm64 native libraries, converted for andropkg (scripts/prepare-native-libs.sh does
 /// the same on the Mac): lib/arm64-v8a/libfoo.so -> <out>/libfoo.so (the ELF, for the loader)
-/// + <out>/libfoo.so.dylib (its signed Mach-O wrapper) + <out>/libfoo.dylib -> libfoo.so (the
-/// name System.mapLibraryName gives on this runtime).
+/// + <out>/libfoo.so.dylib (its signed Mach-O wrapper) + <out>/libfoo.dylib -> libfoo.so.dylib
+/// (the name System.mapLibraryName gives on this runtime; a link to the Mach-O, as IPA signers
+/// sign every *.dylib of the bundle).
 public enum NativeLibraries {
     public struct Report {
         public var converted: [String] = []
@@ -107,7 +108,7 @@ public enum NativeLibraries {
             let link = out + "/" + String(name.dropLast(3)) + ".dylib"
             let bytes = try zip.read(e)
             try? fm.removeItem(atPath: link)
-            try fm.createSymbolicLink(atPath: link, withDestinationPath: name)
+            try fm.createSymbolicLink(atPath: link, withDestinationPath: name + ".dylib")
             if fm.fileExists(atPath: dylibPath), let old = fm.contents(atPath: elfPath), old == Data(bytes) {
                 report.unchanged.append(name)
                 continue
