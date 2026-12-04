@@ -27,10 +27,10 @@ fi
 rm -rf raw apexes && mkdir -p raw apexes
 dump_ext4='
   for d in /system/apex /system/framework /system/etc/classpaths /system/fonts /system/etc/fonts.xml /system/usr/share/zoneinfo; do
-    debugfs -R "rdump $d $W/raw" $W/parts/system.img 2>/dev/null
+    (cd "$W" && debugfs -R "rdump $d raw" parts/system.img 2>/dev/null)
   done
-  cd $W/apexes
-  for a in $W/raw/apex/*.apex $W/raw/apex/*.capex; do
+  cd "$W/apexes"
+  for a in "$W"/raw/apex/*.apex "$W"/raw/apex/*.capex; do
     [ -f "$a" ] || continue
     n=$(basename "$a"); n=${n%.*}; mkdir -p "$n"; cd "$n"
     case "$a" in
