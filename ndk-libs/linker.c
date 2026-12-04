@@ -90,17 +90,22 @@ static ndk_lib *find_loaded(const char *path_or_name) {
     return NULL;
 }
 
-/// The wrapped Mach-O for an ELF path (lib<x>.so -> lib<x>.dylib), or NULL.
+/// The wrapped Mach-O for an ELF path (lib<x>.so -> lib<x>.dylib), or NULL. Libraries converted
+/// before (still cached on devices) have lib<x>.so.dylib, and lib<x>.dylib is a link to the ELF.
 static bool wrapped_path(const char *elf, char *out, size_t cap) {
     struct stat st;
     size_t n = strlen(elf);
     int stem = n > 3 && strcmp(elf + n - 3, ".so") == 0 ? (int)n - 3 : (int)n;
     snprintf(out, cap, "%.*s.dylib", stem, elf);
+    if (lstat(out, &st) == 0 && S_ISREG(st.st_mode)) return true;
+    snprintf(out, cap, "%s.dylib", elf);
     if (stat(out, &st) == 0) return true;
     const char *dir = getenv("ANDROPKG_NDK_WRAPPED_DIR");
     if (dir) {
         const char *base = base_name(elf);
         snprintf(out, cap, "%s/%.*s.dylib", dir, stem - (int)(base - elf), base);
+        if (lstat(out, &st) == 0 && S_ISREG(st.st_mode)) return true;
+        snprintf(out, cap, "%s/%s.dylib", dir, base);
         if (stat(out, &st) == 0) return true;
     }
     return false;
