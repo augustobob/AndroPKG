@@ -7,6 +7,7 @@
 #import <UIKit/UIKit.h>
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <mach/mach.h>
 #include <os/proc.h>
 #include <jni.h>
@@ -14,6 +15,7 @@
 #include <sys/stat.h>
 
 #include <string>
+#include <thread>
 #include <vector>
 
 static NSString* g_status = @"starting ART…";
@@ -561,8 +563,32 @@ static void SetAppVisible(int visible) {
 }
 @end
 
+// stdout/stderr (the runner's, ART's and the Android log) also go to Documents/andropkg.log,
+// shown in the Files app: the last run's log without Xcode attached.
+static void TeeOutputToDocuments() {
+  NSString* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  NSString* log = [docs stringByAppendingPathComponent:@"andropkg.log"];
+  int file = open(log.fileSystemRepresentation, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  int fds[2];
+  if (file < 0) return;
+  if (pipe(fds) != 0) return (void)close(file);
+  int console = dup(STDERR_FILENO);
+  setvbuf(stdout, nullptr, _IOLBF, 0);
+  dup2(fds[1], STDOUT_FILENO);
+  dup2(fds[1], STDERR_FILENO);
+  close(fds[1]);
+  std::thread([=] {
+    char buf[16384];
+    for (ssize_t n; (n = read(fds[0], buf, sizeof buf)) > 0;) {
+      write(console, buf, n);
+      write(file, buf, n);
+    }
+  }).detach();
+}
+
 int main(int argc, char* argv[]) {
   @autoreleasepool {
+    TeeOutputToDocuments();
     return UIApplicationMain(argc, argv, nil, NSStringFromClass(AppDelegate.class));
   }
 }

@@ -62,6 +62,10 @@ done
 ls build/tests/*/classes.dex 2>/dev/null || echo "WARN: no test dex files (launcher will skip them)"
 
 if [ "$mode" = launcher ]; then
+  # The test apps' classes, verified on the host ART (arm64 only) like scripts/convert-ipa.sh does.
+  if [ -x build/runtime-macos/dalvikvm ]; then
+    for a in build/apps/*.apk; do scripts/preverify.sh "$a" || echo "WARN: preverify failed for $a"; done
+  fi
   scripts/stage-android-root.sh build/ios-stage
   for a in build/ios-stage/android-root/test/*.apk; do
     [ -e "$a" ] || continue; n=$(basename "$a" .apk)
@@ -79,12 +83,17 @@ else
   label=$(printf '%s\n' "$badging" | sed -n "s/^application-label:'\(.*\)'$/\1/p" | head -1)
   [ -n "$label" ] || label=$name
   [ -n "$bid" ] || bid="$BID_PREFIX.${pkg:-$name}"
-  scripts/preverify.sh "$dst" || echo "WARN: preverify failed"
   icon_set="$root/build/ios-stage/Assets.xcassets/AppIcon.appiconset"
   rm -rf "$root/build/ios-stage/Assets.xcassets"; mkdir -p "$icon_set" "build/android-root/data/app/$name"
-  ANDROPKG_RENDER_ICON="$icon_set/icon.png" ANDROPKG_BCP=full timeout -k 5 120 scripts/run-dalvikvm-mac.sh \
-    -Xhidden-api-policy:disabled -cp build/services/services.dex dev.andropkg.system.AndroPkgSystem \
-    "$root/$dst" "$root/build/android-root/data/app/$name" > build/icon.log 2>&1 || true
+  # Preverification and the icon run on the host ART (arm64 only): skip them without it.
+  if [ -x build/runtime-macos/dalvikvm ]; then
+    scripts/preverify.sh "$dst" || echo "WARN: preverify failed"
+    ANDROPKG_RENDER_ICON="$icon_set/icon.png" ANDROPKG_BCP=full timeout -k 5 120 scripts/run-dalvikvm-mac.sh \
+      -Xhidden-api-policy:disabled -cp build/services/services.dex dev.andropkg.system.AndroPkgSystem \
+      "$root/$dst" "$root/build/android-root/data/app/$name" > build/icon.log 2>&1 || true
+  else
+    echo "WARN: no host ART (build/runtime-macos): APK not preverified, placeholder icon"
+  fi
   if [ -s "$icon_set/icon.png" ]; then
     printf '{ "images": [ { "idiom": "universal", "platform": "ios", "size": "1024x1024", "filename": "icon.png" } ], "info": { "author": "andropkg", "version": 1 } }\n' > "$icon_set/Contents.json"
     printf '{ "info": { "author": "andropkg", "version": 1 } }\n' > "$root/build/ios-stage/Assets.xcassets/Contents.json"

@@ -32,6 +32,10 @@ apk=$target
 [ -d "$target" ] && apk="$target/base.apk"
 vdex="$(dirname "$apk")/oat/arm64/$(basename "$apk" .apk).vdex"
 [ -f "$vdex" ] && [ "$vdex" -nt "$apk" ] && exit 0
+# No dex (android:hasCode="false", e.g. a NativeActivity): nothing to verify, and the VM would
+# wait for a class loader that never comes.
+entries=$(unzip -Z1 "$apk") || { echo "preverify: cannot read $apk"; exit 1; }
+printf '%s\n' "$entries" | grep -q '^classes[0-9]*\.dex$' || { echo "preverify: no dex in $(basename "$apk")"; exit 0; }
 rm -f "$vdex"
 log="build/preverify-$(basename "${target%/}" .apk).log"
 ANDROPKG_PREVERIFY=app ANDROPKG_PREVERIFY_APK="$apk" run "$target" "$data" >"$log" 2>&1 || true

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Extracts an APK's arm64 native libraries and converts each into a signed Mach-O wrapper
-# (lib/arm64-v8a/libfoo.so -> <out>/libfoo.so + <out>/libfoo.so.dylib) for andropkg's NDK layer.
+# (lib/arm64-v8a/libfoo.so -> <out>/libfoo.so + <out>/libfoo.dylib) for andropkg's NDK layer.
 #   scripts/prepare-native-libs.sh <app.apk | split-package-dir> <out-dir> [macos|ios] [codesign-identity]
 # A split package directory (scripts/unpack-bundle.sh): the libraries of all its APKs (the ABI
 # split config.arm64_v8a.apk holds them).
