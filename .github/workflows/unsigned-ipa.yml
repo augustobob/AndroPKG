@@ -10,6 +10,11 @@ on:
         description: "Optional bundle id for the converted APK's IPA"
         required: false
         default: ""
+      build_andropkg:
+        description: "Também gerar o IPA do launcher AndroPkg (AndroPkg-unsigned.ipa), além do IPA do APK"
+        required: false
+        default: false
+        type: boolean
       runner:
         description: "macOS runner label (arm64 labels also preverify and render icons)"
         required: false
@@ -127,6 +132,8 @@ jobs:
           ninja -C build/runtime-ios
       - name: Launcher IPA
         id: launcher
+        # Off by default: the job only packs the input APK (or hello if apk_url is empty).
+        if: ${{ inputs.build_andropkg == true || inputs.build_andropkg == 'true' }}
         continue-on-error: true
         run: bash ci/build-unsigned.sh launcher
       - name: Hello test APK IPA
