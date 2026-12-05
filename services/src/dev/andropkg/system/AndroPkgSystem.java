@@ -116,6 +116,15 @@ public final class AndroPkgSystem {
         // hwui's GPU pipeline (RenderThread over Metal) is ported.
         Hidden.setStaticField(Hidden.cls("android.view.ThreadedRenderer"), "sRendererEnabled", false);
         parsePackage();
+        // The app's APKs, for /proc/self/maps (ndk-libs linker.c): on Android they are mapped
+        // (ART maps the dex files from them), and integrity checks find their APK there.
+        try {
+            StringBuilder apks = new StringBuilder(appInfo.sourceDir != null ? appInfo.sourceDir : apkPath);
+            if (appInfo.splitSourceDirs != null) for (String sp : appInfo.splitSourceDirs) apks.append(':').append(sp);
+            android.system.Os.setenv("ANDROPKG_APP_APKS", apks.toString(), true);
+        } catch (Exception e) {
+            Log.w(TAG, "ANDROPKG_APP_APKS", e);
+        }
         String iconOut = System.getenv("ANDROPKG_RENDER_ICON");
         if (iconOut != null) {
             if (!renderIcon(iconOut, 1024)) System.exit(1);
@@ -570,6 +579,16 @@ public final class AndroPkgSystem {
                 // A system settings screen (android.settings.*): Android always has the Settings
                 // app, so apps open them without checking; there is none here. Started, as far as
                 // the app can tell (an ActivityNotFoundException would end most of them).
+                // Another installed app (an app store's "Open", getLaunchIntentForPackage): the
+                // host switches to it.
+                String pkg = intent.getPackage() != null ? intent.getPackage()
+                        : intent.getComponent() != null ? intent.getComponent().getPackageName() : null;
+                java.io.File apk = pkg != null && !pkg.equals(appInfo.packageName) ? PackageInstallerImpl.apkOf(pkg) : null;
+                if (apk != null) {
+                    java.io.File target = apk.getName().equals("base.apk") ? apk.getParentFile() : apk;
+                    Log.i(TAG, "open " + pkg + " (" + target + ")");
+                    if (HostBridge.openApp(target.getPath())) return 0;  // START_SUCCESS
+                }
                 String action = intent.getAction();
                 if (action != null && action.startsWith("android.settings.")) {
                     Log.w(TAG, "no settings screen for " + intent + " (ignored)");
