@@ -13,9 +13,9 @@ on:
       runner:
         description: "macOS runner label (arm64 labels also preverify and render icons)"
         required: false
-        default: macos-26-intel
+        default: macos-26
         type: choice
-        options: [macos-26-intel, macos-26, macos-15, macos-latest]
+        options: [macos-26, macos-15, macos-latest, macos-26-intel]
   push:
     branches: [augusto/main]
     paths: ['ci/**', '.github/workflows/unsigned-ipa.yml']
@@ -38,13 +38,11 @@ jobs:
 
   build:
     needs: prebuilts
-    # arm64 macos-15/26 are not acquired on this account; Intel labels are.
-    # macos-26-intel is free on public repos and defaults to Xcode 26.6, which
-    # already compiled this runtime on arm64 today. macos-15-intel (Xcode 26.3)
-    # failed in libinput: TVecHelpers hash<VECTOR<T>> is ambiguous with
-    # libc++ hash<string>. Host ART/nterp is arm64-only, so preverify/icons
-    # are skipped on Intel; the iOS runtime is still cross-compiled.
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    # arm64 (macos-26, Xcode 26.6): the host ART/nterp is arm64-only, so only arm64 runs the
+    # preverify and icon steps and produces the IPAs that work on device. Intel labels
+    # (macos-26-intel) are still selectable via the runner input, but their IPAs are not
+    # preverified and their wrapped native libs did not sign/run on device.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 350
     env:
       BID_PREFIX: dev.andropkg.augusto
